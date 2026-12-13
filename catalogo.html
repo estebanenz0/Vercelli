@@ -132,16 +132,20 @@ img{max-width:100%;display:block}
 .properties-grid{display:flex;flex-direction:column;gap:1.2rem}
 
 /* Fila propiedad */
-.card{display:flex;background:rgba(13,27,51,.55);border:1px solid var(--linea-crema);border-radius:18px;overflow:hidden;transition:transform .5s var(--curva),border-color .4s,box-shadow .5s;min-height:220px}
+.card{display:flex;background:rgba(13,27,51,.55);border:1px solid var(--linea-crema);border-radius:18px;overflow:hidden;transition:transform .5s var(--curva),border-color .4s,box-shadow .5s;min-height:220px;height:240px}
 .card:hover{transform:translateY(-4px);border-color:var(--linea-oro);box-shadow:0 30px 60px -30px rgba(0,0,0,.7)}
 .card-img-wrap{position:relative;width:340px;flex-shrink:0;overflow:hidden;background:var(--marino)}
-.card-img{width:100%;height:100%;object-fit:cover;transition:transform .7s var(--curva)}
+.card-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .9s ease,transform .7s var(--curva)}
+.card-img.activa{opacity:1}
+.card-dots{position:absolute;left:0;right:0;bottom:.7rem;display:flex;justify-content:center;gap:.35rem;z-index:2;pointer-events:none}
+.card-dots span{width:5px;height:5px;border-radius:50%;background:rgba(245,242,234,.45);transition:background .4s,transform .4s}
+.card-dots span.activa{background:var(--oro-claro);transform:scale(1.3)}
 .card:hover .card-img{transform:scale(1.06)}
 .card-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-family:var(--serif);font-size:1.1rem;letter-spacing:.15em;text-transform:uppercase;color:rgba(212,180,138,.5);background:linear-gradient(135deg,#16233f,#0f1c38)}
-.card-body{flex:1;padding:1.8rem 2rem;display:flex;flex-direction:column;justify-content:center}
+.card-body{flex:1;min-width:0;overflow:hidden;padding:1.8rem 2rem;display:flex;flex-direction:column;justify-content:center}
 .card-precio-row{display:flex;align-items:center;gap:1rem;margin-bottom:.5rem}
 .card-precio{font-family:var(--serif);font-weight:600;font-size:1.9rem;color:var(--oro-claro);line-height:1}
-.card-titulo{font-family:var(--serif);font-weight:500;font-size:1.5rem;color:var(--crema);margin-bottom:.7rem;line-height:1.15}
+.card-titulo{font-family:var(--serif);font-weight:500;font-size:1.5rem;color:var(--crema);margin-bottom:.7rem;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-detalles{font-size:.85rem;color:rgba(245,242,234,.6);font-weight:300;letter-spacing:.02em}
 .card-badges{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:1rem}
 .card-badge{font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;padding:.28rem .7rem;border-radius:99px}
@@ -171,8 +175,9 @@ img{max-width:100%;display:block}
 .pie-base{font-size:.7rem;letter-spacing:.12em;color:rgba(245,242,234,.35);padding-top:1.4rem;border-top:1px solid var(--linea-crema)}
 
 @media (max-width:820px){
-  .card{flex-direction:column;min-height:0}
-  .card-img-wrap{width:100%;height:200px}
+  .card{flex-direction:column;min-height:0;height:auto}
+  .card-img-wrap{width:100%;height:220px}
+  .card-titulo{-webkit-line-clamp:3}
   .card-right{position:absolute;top:1rem;right:1rem;padding:0}
   .card{position:relative}
 }
@@ -587,7 +592,7 @@ document.getElementById('btn-ia-buscar').addEventListener('click', function(){
 
 /* Carga desde Supabase */
 function cargarPropiedades(){
-  db.from('propiedades').select('*, fotos(url, es_principal)').order('created_at',{ascending:false})
+  db.from('propiedades').select('*, fotos(url, es_principal, orden)').order('created_at',{ascending:false})
     .then(function(res){
       if(res.error) throw res.error;
       todasLasPropiedades = res.data || [];
@@ -629,6 +634,57 @@ function renderizar(){
       else { btn.classList.add('activo'); btn.querySelector('svg').setAttribute('fill','#D4B48A'); guardarFav(id,true); }
     });
   });
+  iniciarCarruselCards(grid);
+}
+
+/* Fotos que van cambiando solas en cada tarjeta */
+var _carruselCards = { timer: null, observer: null };
+function iniciarCarruselCards(grid){
+  if(_carruselCards.timer){ clearInterval(_carruselCards.timer); _carruselCards.timer = null; }
+  if(_carruselCards.observer){ _carruselCards.observer.disconnect(); _carruselCards.observer = null; }
+  if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var cards = Array.prototype.slice.call(grid.querySelectorAll('.card')).filter(function(c){
+    return c.querySelectorAll('.card-img').length > 1;
+  });
+  if(!cards.length) return;
+  function cargar(img){ if(img && !img.getAttribute('src') && img.dataset.src){ img.src = img.dataset.src; } }
+  cards.forEach(function(card){
+    card.addEventListener('mouseenter', function(){ card.dataset.pausa = '1'; });
+    card.addEventListener('mouseleave', function(){ delete card.dataset.pausa; });
+  });
+  if('IntersectionObserver' in window){
+    _carruselCards.observer = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting){
+          e.target.dataset.visible = '1';
+          cargar(e.target.querySelectorAll('.card-img')[1]);
+        } else { delete e.target.dataset.visible; }
+      });
+    }, { rootMargin: '100px 0px' });
+    cards.forEach(function(c){ _carruselCards.observer.observe(c); });
+  } else {
+    cards.forEach(function(c){ c.dataset.visible = '1'; });
+  }
+  function avanzar(card){
+    var imgs = card.querySelectorAll('.card-img');
+    var dots = card.querySelectorAll('.card-dots span');
+    var actual = 0;
+    for(var i=0;i<imgs.length;i++){ if(imgs[i].classList.contains('activa')){ actual = i; break; } }
+    var sig = (actual + 1) % imgs.length;
+    var img = imgs[sig];
+    cargar(img);
+    function mostrar(){
+      imgs[actual].classList.remove('activa'); img.classList.add('activa');
+      if(dots.length){ dots[actual].classList.remove('activa'); dots[sig].classList.add('activa'); }
+      cargar(imgs[(sig + 1) % imgs.length]);
+    }
+    if(img.complete && img.naturalWidth){ mostrar(); }
+    else { img.addEventListener('load', mostrar, { once: true }); }
+  }
+  _carruselCards.timer = setInterval(function(){
+    var activas = cards.filter(function(c){ return c.dataset.visible && !c.dataset.pausa && document.body.contains(c); });
+    activas.forEach(function(card, i){ setTimeout(function(){ avanzar(card); }, i * 350); });
+  }, 3800);
 }
 
 /* Construir tarjeta */
@@ -640,11 +696,20 @@ function construirCard(p){
   var badgeText = operacion==='alquiler' ? 'Alquiler' : 'Venta';
   var precio = formatearPrecio(p.precio, operacion);
   var tipoLabel = labelTipo(p.tipo);
-  var fotos = Array.isArray(p.fotos) ? p.fotos : [];
-  var fotoPrincipal = fotos.filter(function(f){ return f.es_principal; })[0] || fotos[0];
-  var imagenUrl = fotoPrincipal ? fotoPrincipal.url : null;
-  var imgHTML = imagenUrl
-    ? '<img class="card-img" src="'+imagenUrl+'" alt="'+esc(p.titulo||'')+'" loading="lazy">'
+  var fotos = (Array.isArray(p.fotos) ? p.fotos.slice() : []).filter(function(f){ return f && f.url; });
+  fotos.sort(function(a,b){
+    if(a.es_principal !== b.es_principal) return a.es_principal ? -1 : 1;
+    return (a.orden==null ? 999 : a.orden) - (b.orden==null ? 999 : b.orden);
+  });
+  fotos = fotos.slice(0, 8);
+  var altTxt = esc(p.titulo||'');
+  var imgHTML = fotos.length
+    ? fotos.map(function(f, i){
+        return i === 0
+          ? '<img class="card-img activa" src="'+esc(f.url)+'" alt="'+altTxt+'" loading="lazy">'
+          : '<img class="card-img" data-src="'+esc(f.url)+'" alt="" aria-hidden="true">';
+      }).join('') +
+      (fotos.length > 1 ? '<div class="card-dots">'+fotos.map(function(f,i){ return '<span'+(i===0?' class="activa"':'')+'></span>'; }).join('')+'</div>' : '')
     : '<div class="card-placeholder">'+esc(tipoLabel)+'</div>';
   var detallesArr = [
     p.m2_construidos ? p.m2_construidos+' m²' : null,
