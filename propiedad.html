@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{--noche:#0A1428;--noche-2:#0D1B33;--marino:#1B2B4B;--oro:#D4B48A;--oro-claro:#E9D5B3;--crema:#F5F2EA;--tinta:#17233B;--linea-oro:rgba(212,180,138,.35);--linea-crema:rgba(245,242,234,.10);--serif:'Cormorant Garamond',Georgia,serif;--sans:'Manrope',-apple-system,sans-serif;--curva:cubic-bezier(.22,1,.36,1)}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -110,6 +111,16 @@ a{color:inherit;text-decoration:none}button{font-family:inherit;cursor:pointer}i
 .mapa-ph{height:360px;border-radius:16px;border:1px solid var(--linea-oro);background:linear-gradient(150deg,rgba(212,180,138,.08),rgba(13,27,51,.6));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;text-align:center;padding:2rem}
 .mapa-ph .zona{font-family:var(--serif);font-size:1.8rem;color:var(--oro-claro)}
 .mapa-ph .dir{color:rgba(245,242,234,.6);font-weight:300}
+.mapa-wrap{border-radius:16px;border:1px solid var(--linea-oro);overflow:hidden;background:var(--noche)}
+#mapaPropiedad{height:420px;width:100%;z-index:1}
+.mapa-info{display:flex;align-items:center;justify-content:space-between;gap:1.2rem;flex-wrap:wrap;padding:1.2rem 1.5rem;background:rgba(13,27,51,.85);border-top:1px solid var(--linea-crema)}
+.mapa-info .zona{font-family:var(--serif);font-size:1.4rem;color:var(--oro-claro);line-height:1.2}
+.mapa-info .dir{color:rgba(245,242,234,.6);font-weight:300;font-size:.9rem;margin-top:.2rem}
+.mapa-link{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;color:var(--noche);background:var(--oro);padding:.7rem 1.3rem;border-radius:99px;white-space:nowrap;transition:transform .3s,box-shadow .3s}
+.mapa-link:hover{transform:translateY(-2px);box-shadow:0 12px 24px -10px rgba(212,180,138,.5)}
+.pin-oro{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--oro);border:3px solid var(--noche);box-shadow:0 4px 12px rgba(0,0,0,.45)}
+.pin-oro::after{content:'';position:absolute;inset:6px;border-radius:50%;background:var(--noche)}
+@media (max-width:600px){#mapaPropiedad{height:300px}.mapa-info{flex-direction:column;align-items:flex-start}}
 
 /* Lightbox */
 .lightbox{position:fixed;inset:0;z-index:300;background:rgba(6,12,24,.96);display:none;align-items:center;justify-content:center;padding:2rem}
@@ -261,8 +272,15 @@ html.pagina-lista .hero,html.pagina-lista .wrap,html.pagina-lista .centro{opacit
   <section class="seccion ubicacion">
     <div class="contenedor">
       <div class="eyebrow">Ubicación</div>
-      <h2 class="sec-titulo">Donde <em>esta</em></h2>
-      <div class="mapa-ph">
+      <h2 class="sec-titulo">Dónde <em>está</em></h2>
+      <div class="mapa-wrap" id="mapaWrap" style="display:none">
+        <div id="mapaPropiedad"></div>
+        <div class="mapa-info">
+          <div><div class="zona" id="mapaZona">—</div><div class="dir" id="mapaDir">—</div></div>
+          <a class="mapa-link" id="mapaLink" href="#" target="_blank" rel="noopener" data-hover>Abrir en Google Maps &#8594;</a>
+        </div>
+      </div>
+      <div class="mapa-ph" id="mapaPh">
         <div class="zona" id="ubiZona">—</div>
         <div class="dir" id="ubiDir">—</div>
       </div>
@@ -307,6 +325,7 @@ html.pagina-lista .hero,html.pagina-lista .wrap,html.pagina-lista .centro{opacit
   </div>
 </div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (function(){
@@ -467,7 +486,9 @@ function render(){
 
   /* Ubicacion */
   document.getElementById('ubiZona').textContent = [p.zona,p.ciudad].filter(Boolean).join(', ')||'Consultar';
-  document.getElementById('ubiDir').textContent = p.direccion||'Direccion exacta a consultar';
+  document.getElementById('ubiDir').textContent = p.direccion||'Dirección exacta a consultar';
+  document.getElementById('mapaZona').textContent = [p.zona,p.ciudad].filter(Boolean).join(', ')||'Ubicación';
+  document.getElementById('mapaDir').textContent = p.direccion||'Dirección exacta a consultar';
 
   /* Contacto fijo */
   document.getElementById('cfPrecio').textContent = precio;
@@ -477,9 +498,24 @@ function render(){
   /* Mostrar */
   document.getElementById('cargandoPagina').classList.add('oculto');
   document.getElementById('contenido').style.display='block';
+  iniciarMapa(p);
   setTimeout(function(){ document.getElementById('contactoFijo').classList.remove('oculto'); }, 1200);
 
   iniciarIA();
+}
+
+/* Mapa de ubicacion */
+function iniciarMapa(p){
+  var lat = parseFloat(p.latitud), lng = parseFloat(p.longitud);
+  if(!window.L || isNaN(lat) || isNaN(lng)) return; /* sin coordenadas: queda el recuadro de texto */
+  document.getElementById('mapaPh').style.display = 'none';
+  document.getElementById('mapaWrap').style.display = 'block';
+  var mapa = L.map('mapaPropiedad', {scrollWheelZoom:false}).setView([lat,lng], 16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'&copy; OpenStreetMap', maxZoom:19}).addTo(mapa);
+  var icono = L.divIcon({className:'', html:'<div class="pin-oro"></div>', iconSize:[26,26], iconAnchor:[13,26]});
+  L.marker([lat,lng], {icon:icono}).addTo(mapa);
+  document.getElementById('mapaLink').href = 'https://www.google.com/maps?q='+lat+','+lng;
+  setTimeout(function(){ mapa.invalidateSize(); }, 250);
 }
 
 /* Slideshow Ken Burns */
